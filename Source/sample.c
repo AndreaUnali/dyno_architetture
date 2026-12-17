@@ -243,6 +243,33 @@ void update_generation(void) {
 // TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
 // Original unfinished functions excluded from this first board test.
 
+uint8_t speed = 3 //pixel per tick
+
+void refresh_pos(){
+	for(int i = 0; i < count; i++){
+		uint16_t idx = (head + i) % MAX_obstacels;
+		obstaces[idx].x -= speed;
+	}
+	// se rispetto il gap può uscire un solo ostacolo per refresh, se fossero più di due significa che sarebbero sovraposti
+	if (!is_empty() &&
+			    obstacles[head].x +
+				    obstacles[head].width * SPRITE_SCALE <= 0)
+	{
+		    rem_obstacles();
+	}
+}
+
+
+
+
+
+
+
+
+
+
+
+
 //-----------SEZIONE 09 - SALTO E DOPPIO SALTO------------
 
 enum jump_state{
@@ -338,6 +365,28 @@ static void draw_sprite(const struct element *obj) {
     }
 }
 
+
+
+void erase_sprite(const struct element *obj) {
+	 for (int i = 0; i < obj->height; i++) {
+		 for (int j = 0; j < obj->width; j++) {
+			 draw_cell(obj->x + j * SPRITE_SCALE,
+						obj->y + i * SPRITE_SCALE,
+						SPRITE_SCALE, White);
+		  }
+	}
+}
+
+
+
+void erase_elements(){
+	erase_sprite(&dyno);
+	for(int i = 0; i < count; i++){
+		erase_sprite(&obstacles[(head + i) % MAX_obstacles]);
+	}
+}
+
+
 // DONE BY AI
 void draw_cactus(struct element *obj, int16_t x, int16_t y) {
     obj->x = x;
@@ -369,16 +418,20 @@ void draw_leaf(struct element *obj, int16_t x, int16_t y) {
 }
 
 // Temporary rendering for the first board test: erase only the old sprite.
-void refresh_interface(int16_t old_y) {
+void refresh_interface(void) {
     int row;
-    if (old_y == dyno.y) return;
     for (row = 0; row < dyno.height * SPRITE_SCALE; row++) {
         LCD_DrawLine(dyno.x, old_y + row,
                      dyno.x + dyno.width * SPRITE_SCALE - 1,
                      old_y + row, White);
     }
     draw_sprite(&dyno);
+
+	for(int i = 0; i < count; i++){
+		draw_sprite(&obstacles[i]);
+	}
 }
+
 
 //-----------SEZIONE 11 - INTERFACCIA GRAFICA E GAME OVER------------
 
@@ -502,11 +555,12 @@ int main(void) {
 
                 if (flag_tick) {
                     flag_tick = 0;
-                    old_y = dyno.y;
+
+					erase_elements();
                     update_jump(&dyno);
                     refresh_pos();
 					update_generation();
-                    refresh_interface(old_y);
+                    refresh_interface();
                 }
 
                 if (flag_second) {
