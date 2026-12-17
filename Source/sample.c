@@ -259,19 +259,53 @@ void refresh_pos(){
 	}
 }
 
+uint8_t check_collision(struct element *obj){
+	int32_t x_dyno = dyno->x + (dyno->width * SPRITE_SCALE);
+	if(x_dyno <= obj->x) //no collision: dyno too left
+		return 0;
 
+	int32_t y_dyno = dyno->y + (dyno->heigth * SPRITE_SCALE);
+	if(y_dyno <= obj->y) //no collision: dyno too high
+		return 0;
 
+	int16_t x_obj = obj->x + obj->width * SPRITE_SCALE;
+	if (x_obj <= dyno.x)//no collision: dyno too right
+		    return 0;
 
+// here we are in overlap case, need to check if no-white pixels touches
+//define the region
+	int16_t x_start = dyno->x > obj->x	? dyno->x : obj->x;
+	int16_t y_start = dyno->y > obj->y	? dyno->y : obj->y;
+	int16_t x_end   = x_dyno  >	obj->x	? x_dyno  : obj->x;
+	int16_t x_end   =  y_dyno >	obj->y	? y_dyno  : obj->y;
 
-
-
-
+	//find the collision
+	for(int y = y_start; y < y_end; y++){
+		for(int x = x_start; x < x_end; x++){
+			
+			//dyno coord
+			int16_t row_dyno = (y - dyno->y) / SPRITE_SCALE;
+			int16_t col_dyno = (x - dyno->x) / SPRITE_SCALE;
+			
+			//obj coord	
+			int16_t row_obj = (y - obj->y) / SPRITE_SCALE;
+			int16_t row_obj = (x - obj->x) / SPRITE_SCALE;
+		
+			//pixels color
+			uint16_t color_dyno = dyno.mx[row_dyno * dyno->width + col_dyno];
+			uint16_t color_obj = obj.mx[row_obj * obj->width + col_obj];
+			
+			//if both pixels are no white means dyno is touching something
+			if(color_dyno != WHITE && color_obj != WHITE)
+				return 1;//collision founded
+		}
+	}
+}
 
 
 
 
 //-----------SEZIONE 09 - SALTO E DOPPIO SALTO------------
-
 enum jump_state{
 	ON_GROUND, 
 	ASCENDING, 
@@ -507,7 +541,6 @@ clouds, sand and others...
 //-----------SEZIONE 12 - MAIN E GESTIONE DELLA PARTITA------------
 
 int main(void) {
-    int16_t old_y;
     SystemInit();
     LED_init();
     LCD_Initialization();
@@ -522,6 +555,8 @@ int main(void) {
     draw_dyno(&dyno, 24, GROUND_y - DYNO_dim * SPRITE_SCALE);
     GUI_Text(3, 48, (uint8_t *)"READY - INT0   ", Black, White);
     BUTTON_init();
+	
+	uint8_t gameover_drawn = 0;
 
     while (1) {
         switch (gamestate) {
@@ -560,6 +595,13 @@ int main(void) {
                     update_jump(&dyno);
                     refresh_pos();
 					update_generation();
+					for(uint8_t i = 0; i < count; i++){
+						uint8_t idx = (head + i) % MAX_obstacles;
+						if(check_collision(&obstacles[idx])){
+							gamestate = GAMEOVER;
+						}
+					}
+					if(gamestate == GAMEOVER) break;
                     refresh_interface();
                 }
 
@@ -568,9 +610,6 @@ int main(void) {
                     if (time > 0) time--;
                     draw_header(time, score);
                     if (time == 0) {
-                        disable_timer(0);
-                        disable_timer(1);
-                        draw_gameover();
                         gamestate = GAMEOVER;
                     }
                 }
@@ -590,6 +629,10 @@ int main(void) {
 
             case GAMEOVER:
                 // TODO: SVC and reset. For now reset the physical board.
+				disable_timer(0);
+				disable_timer(1);
+				draw_gameover();
+				gameover_drawn = 1;
                 break;
         }
     }
