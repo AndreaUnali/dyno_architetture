@@ -1,0 +1,418 @@
+/****************************************Copyright (c)****************************************************
+**                                      
+**                                 http://www.powermcu.com
+**
+**--------------File Info---------------------------------------------------------------------------------
+** File name:               main.c
+** Descriptions:            The GLCD application function
+**
+**--------------------------------------------------------------------------------------------------------
+** Created by:              AVRman
+** Created date:            2010-11-7
+** Version:                 v1.0
+** Descriptions:            The original version
+**
+**--------------------------------------------------------------------------------------------------------
+** Modified by:             Paolo Bernardi
+** Modified date:           03/01/2020
+** Version:                 v2.0
+** Descriptions:            basic program for LCD and Touch Panel teaching
+**
+*********************************************************************************************************/
+
+/* Includes ------------------------------------------------------------------*/
+#include "LPC17xx.h"
+#include "GLCD/GLCD.h" 
+#include "TouchPanel/TouchPanel.h"
+#include "timer/timer.h"
+#include "led/led.h"
+#include "button_EXINT/button.h"
+#include <stdint.h>
+#include <stdlib.h> // AI: rand() for the game-over message
+#include <stdio.h>  // snprintf for the status bar
+
+
+#ifdef SIMULATOR
+extern uint8_t ScaleFlag; // <- ScaleFlag needs to visible in order for the emulator to find the symbol (can be placed also inside system_LPC17xx.h but since it is RO, it needs more work)
+#endif
+
+volatile int down = 0;
+
+volatile uint32_t time  = 10;
+volatile uint32_t tot_added_time = 0;
+
+volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
+
+
+
+// avaiable pixels (nxn) for each element 
+#define DYNO_dim 5
+#define CACTUS_dim 5
+#define LEAF_dim 3
+#define WHITE White // AI: use the LCD library color
+#define SPRITE_SCALE 4   // AI: one matrix cell = 4 x 4 LCD pixels
+#define GROUND_y 280
+
+
+
+
+// x,y: top-left corner in LCD pixels; height,width: sprite cells.
+struct element {
+    int16_t x, y;
+    uint8_t height, width;
+    const uint16_t *mx;
+};
+
+struct element dyno;
+uint32_t score = 0;
+uint8_t multiplier = 1;
+
+#define MAX_obstacles 5 //max current obstacles
+#define MIN_gab 60		// min space between 2 obstacles
+#define MAX_gab 180		// max space between 2 obstacles
+struct element obstacles[MAX_obstacles];
+uint8_t head = 0;
+uint8_t tail = 0;
+uint8_t count = 0;
+
+
+
+
+/*WAR: non so se tenere le posizione come argomenti per il draw_prob o prenderle direttamente dalla struttura*/
+
+// DONE BY AI: shared drawing helpers
+// Draw a square of LCD pixels, clipped to the 240 x 320 display.
+static void draw_cell(int x, int y, int size, uint16_t color) {
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + size - 1;
+    int y1 = y + size - 1;
+    int row;
+
+    if (x1 > 239) x1 = 239;
+    if (y1 > 319) y1 = 319;
+    if (x0 > x1 || y0 > y1) return;
+
+    for (row = y0; row <= y1; row++)
+        LCD_DrawLine(x0, row, x1, row, color);
+}
+
+// DONE BY AI: shared RGB565 matrices in read-only memory.
+static const uint16_t cactus_sprite[CACTUS_dim * CACTUS_dim] = {
+    White, White, Green, White, White,
+    Green, White, Green, White, Green,
+    Green, White, Green, White, Green,
+    Green, Green, Green, Green, Green,
+    White, White, Green, White, White
+};
+static const uint16_t dyno_sprite[DYNO_dim * DYNO_dim] = {
+    White, White, Black, Black, Black,
+    White, White, Black, Black, White,
+    Black, White, Black, Black, White,
+    Black, Black, Black, Black, White,
+    White, Black, White, Black, White
+};
+static const uint16_t leaf_sprite[LEAF_dim * LEAF_dim] = {
+    White, 0x8400, 0x8400,
+    0x8400, 0x8400, 0x8400,
+    0x8400, White, White
+};
+
+// Draw an element at its existing coordinates, without modifying its matrix.
+static void draw_sprite(const struct element *obj) {
+    int i, j;
+    uint16_t color;
+    if (obj == NULL || obj->mx == NULL) return;
+    for (i = 0; i < obj->height; i++) {
+        for (j = 0; j < obj->width; j++) {
+            color = obj->mx[i * obj->width + j];
+            if (color != WHITE)
+                draw_cell(obj->x + j * SPRITE_SCALE,
+                          obj->y + i * SPRITE_SCALE, SPRITE_SCALE, color);
+        }
+    }
+}
+
+// DONE BY AI
+void draw_cactus(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = CACTUS_dim;
+    obj->width = CACTUS_dim;
+    obj->mx = cactus_sprite;
+    draw_sprite(obj);
+}
+
+// DONE BY AI
+void draw_dyno(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = DYNO_dim;
+    obj->width = DYNO_dim;
+    obj->mx = dyno_sprite;
+    draw_sprite(obj);
+}
+
+// DONE BY AI
+void draw_leaf(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = LEAF_dim;
+    obj->width = LEAF_dim;
+    obj->mx = leaf_sprite;
+    draw_sprite(obj);
+}
+
+// TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
+// Original unfinished functions excluded from this first board test.
+
+#define JUMP_high 10
+#define JUMP_step 1
+
+enum jump_state{
+	ON_GROUND, 
+	ASCENDING, 
+	DESCENDING
+};
+
+enum jump_state jump_state  = ON_GROUND;
+uint8_t jump_count = 0;
+
+int16_t target_y;
+
+// fuction calls by button
+void jump(struct element *dyno){
+	if(jump_count >= 2){
+		return;
+	}
+
+	jump_count++;
+	jump_state = ASCENDING;
+
+	target_y = GROUND_y -dyno->height * SPRITE_SCALE - JUMP_high;//calculate how much high dyno go
+	 
+	if(jump_count == 2){
+		target_y -= JUMP_high * 2 / 3; 
+	}
+}
+
+
+// fuction calls by timer
+void update_jump(struct element *dyno){
+
+	switch (jump_state){
+
+		case ASCENDING:
+			dyno->y -= JUMP_step;
+
+			if(dyno->y <= target_y){ // check if dyno reached the max height
+				dyno->y = target_y;
+				jump_state = DESCENDING;
+			}
+			break;
+
+		case DESCENDING:
+			dyno->y += JUMP_step;
+
+			if(dyno->y >= GROUND_y - dyno->height * SPRITE_SCALE){
+				dyno->y = GROUND_y -dyno->height * SPRITE_SCALE;
+				jump_state = ON_GROUND;
+				jump_count = 0;
+			}
+			break;
+
+		case ON_GROUND:
+			break;
+	}
+}
+
+// Temporary rendering for the first board test: erase only the old sprite.
+void refresh_interface(int16_t old_y) {
+    int row;
+    if (old_y == dyno.y) return;
+    for (row = 0; row < dyno.height * SPRITE_SCALE; row++) {
+        LCD_DrawLine(dyno.x, old_y + row,
+                     dyno.x + dyno.width * SPRITE_SCALE - 1,
+                     old_y + row, White);
+    }
+    draw_sprite(&dyno);
+}
+
+void draw_background(void) {
+    LCD_Clear(White);
+    LCD_DrawLine(0, GROUND_y, 239, GROUND_y, Black);
+}
+
+void draw_header(uint32_t time, uint32_t score) {
+    char text[30];
+    snprintf(text, sizeof(text), "TIME: %lu   ", (unsigned long)time);
+    GUI_Text(3, 5, (uint8_t *)text, Black, White);
+    snprintf(text, sizeof(text), "SCORE: %lu x%u   ",
+             (unsigned long)score, (unsigned int)multiplier);
+    GUI_Text(3, 23, (uint8_t *)text, Black, White);
+}
+
+// TODO: draw touch buttons.
+void draw_footer(void) {
+}
+
+// TODO: show statistics.
+void show_stats(void) {
+}
+
+// DONE BY AI: title in a custom 5 x 7 pixel font + random message.
+void draw_gameover(void) {
+    // G, A, M, E, space, O, V, E, R. Each number encodes one row.
+    static const uint8_t title[9][7] = {
+        {14,17,16,23,17,17,14},
+        {14,17,17,31,17,17,17},
+        {17,27,21,21,17,17,17},
+        {31,16,16,30,16,16,31},
+        {0,0,0,0,0,0,0},
+        {14,17,17,17,17,17,14},
+        {17,17,17,17,17,10,4},
+        {31,16,16,30,16,16,31},
+        {30,17,17,30,20,18,17}
+    };
+    static const char *const messages[5][2] = {
+        {"Era scritto nelle stelle", ""},
+        {"Ne devi mangiare", "pasta asciutta ancora"},
+        {"Hai perso troppo presto!!", ""},
+        {"Sbagliando si impara,", "ma tu non impari mai"},
+        {"Toc Toc, chi e?", "Un perdente"}
+    };
+    int k, row, col;
+    int choice = rand() % 5;
+
+    LCD_Clear(White);
+
+    for (k = 0; k < 9; k++) {
+        for (row = 0; row < 7; row++) {
+            for (col = 0; col < 5; col++) {
+                if (title[k][row] & (1u << (4 - col)))
+                    draw_cell(14 + (k * 6 + col) * 4,
+                              104 + row * 4, 4, 0xF800);
+            }
+        }
+    }
+
+    GUI_Text(12, 150, (uint8_t *)messages[choice][0], Black, White);
+    if (messages[choice][1][0] != '\0')
+        GUI_Text(12, 170, (uint8_t *)messages[choice][1], Black, White);
+}
+
+
+/*
+TODO: as the obstacles array i can put an array called "struct element *some_aesteatic[]" to drow montain in the back,
+clouds, sand and others...
+ */
+
+
+volatile uint8_t flag_jump	 = 0;
+volatile uint8_t flag_start  = 0;
+volatile uint8_t flag_pause  = 0;
+volatile uint8_t flag_tick	 = 0;
+volatile uint8_t flag_second = 0;
+typedef enum{
+
+	READY, 
+	PLAYING,
+	PAUSED,
+	GAMEOVER
+} GameState;
+
+GameState gamestate = READY;
+
+int main(void) {
+    int16_t old_y;
+    SystemInit();
+    LED_init();
+    LCD_Initialization();
+    init_timer(0, 1000000); // refresh: 40 ms at PCLK = 25 MHz
+    init_timer(1, 25000000); // seconds
+    disable_timer(0);
+    disable_timer(1);
+    LED_Out(0x02);
+
+    draw_background();
+    draw_header(time, score);
+    draw_dyno(&dyno, 24, GROUND_y - DYNO_dim * SPRITE_SCALE);
+    GUI_Text(3, 48, (uint8_t *)"READY - INT0   ", Black, White);
+    BUTTON_init();
+
+    while (1) {
+        switch (gamestate) {
+            case READY:
+                flag_pause = 0;
+                flag_jump = 0;
+                if (flag_start) {
+                    flag_start = 0;
+                    gamestate = PLAYING;
+                    GUI_Text(3, 48, (uint8_t *)"PLAYING        ", Black, White);
+                    enable_timer(0);
+                    enable_timer(1);
+                }
+                break;
+
+            case PLAYING:
+                flag_start = 0;
+                if (flag_pause) {
+                    flag_pause = 0;
+                    disable_timer(0);
+                    disable_timer(1);
+                    gamestate = PAUSED;
+                    GUI_Text(3, 48, (uint8_t *)"PAUSED - KEY1  ", Black, White);
+                    break;
+                }
+
+                if (flag_jump) {
+                    flag_jump = 0;
+                    jump(&dyno);
+                }
+
+                if (flag_tick) {
+                    flag_tick = 0;
+                    old_y = dyno.y;
+                    update_jump(&dyno);
+                    // refresh_pos(...);
+                    // check_impact(...);
+                    // update_score(...);
+                    refresh_interface(old_y);
+                }
+
+                if (flag_second) {
+                    flag_second = 0;
+                    if (time > 0) time--;
+                    draw_header(time, score);
+                    if (time == 0) {
+                        disable_timer(0);
+                        disable_timer(1);
+                        draw_gameover();
+                        gamestate = GAMEOVER;
+                    }
+                }
+                break;
+
+            case PAUSED:
+                flag_start = 0;
+                flag_jump = 0;
+                if (flag_pause) {
+                    flag_pause = 0;
+                    gamestate = PLAYING;
+                    GUI_Text(3, 48, (uint8_t *)"PLAYING        ", Black, White);
+                    enable_timer(0);
+                    enable_timer(1);
+                }
+                break;
+
+            case GAMEOVER:
+                // TODO: SVC and reset. For now reset the physical board.
+                break;
+        }
+    }
+}
+
+/*********************************************************************************************************
+      END FILE
+*********************************************************************************************************/
+
