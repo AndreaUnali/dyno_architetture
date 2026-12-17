@@ -20,6 +20,8 @@
 **
 *********************************************************************************************************/
 
+//-----------SEZIONE 01 - INCLUDES E CONFIGURAZIONE SIMULATORE------------
+
 /* Includes ------------------------------------------------------------------*/
 #include "LPC17xx.h"
 #include "GLCD/GLCD.h" 
@@ -36,14 +38,7 @@
 extern uint8_t ScaleFlag; // <- ScaleFlag needs to visible in order for the emulator to find the symbol (can be placed also inside system_LPC17xx.h but since it is RO, it needs more work)
 #endif
 
-volatile int down = 0;
-
-volatile uint32_t time  = 10;
-volatile uint32_t tot_added_time = 0;
-
-volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
-
-
+//-----------SEZIONE 02 - COSTANTI, STRUTTURE E DATI DI GIOCO------------
 
 // avaiable pixels (nxn) for each element 
 #define DYNO_dim 5
@@ -67,11 +62,64 @@ struct element dyno;
 uint32_t score = 0;
 uint8_t multiplier = 1;
 
+volatile int down = 0;
 
-// implement a circular buffer for the obtsacles
+volatile uint32_t time  = 10;
+volatile uint32_t tot_added_time = 0;
+
+volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
+
 #define MAX_obstacles 3 //max current obstacles
 #define MIN_gap 60		// min space between 2 obstacles
 #define MAX_gap 180		// max space between 2 obstacles
+
+#define JUMP_high 15
+#define JUMP_step 1
+
+//-----------SEZIONE 03 - FLAG INTERRUPT E MACCHINA A STATI------------
+
+volatile uint8_t flag_jump	 = 0;
+volatile uint8_t flag_start  = 0;
+volatile uint8_t flag_pause  = 0;
+volatile uint8_t flag_tick	 = 0;
+volatile uint8_t flag_second = 0;
+typedef enum{
+
+	READY, 
+	PLAYING,
+	PAUSED,
+	GAMEOVER
+} GameState;
+
+GameState gamestate = READY;
+
+//-----------SEZIONE 04 - MATRICI GRAFICHE DEGLI SPRITE------------
+
+// DONE BY AI: shared RGB565 matrices in read-only memory.
+static const uint16_t cactus_sprite[CACTUS_dim * CACTUS_dim] = {
+    White, White, Green, White, White,
+    Green, White, Green, White, Green,
+    Green, White, Green, White, Green,
+    Green, Green, Green, Green, Green,
+    White, White, Green, White, White
+};
+static const uint16_t dyno_sprite[DYNO_dim * DYNO_dim] = {
+    White, White, Black, Black, Black,
+    White, White, Black, Black, White,
+    Black, White, Black, Black, White,
+    Black, Black, Black, Black, White,
+    White, Black, White, Black, White
+};
+static const uint16_t leaf_sprite[LEAF_dim * LEAF_dim] = {
+    White, 0x8400, 0x8400,
+    0x8400, 0x8400, 0x8400,
+    0x8400, White, White
+};
+
+//-----------SEZIONE 05 - CIRCULAR BUFFER DEGLI OSTACOLI------------
+
+// implement a circular buffer for the obtsacles
+
 struct element obstacles[MAX_obstacles];
 uint8_t head = 0;
 uint8_t tail = 0;
@@ -113,7 +161,7 @@ uint8_t rem_obstacles(void){
 	return 0;
 }
 
-
+//-----------SEZIONE 06 - GENERAZIONE PSEUDOCASUALE (LFSR)------------
 
 static uint16_t lfsr = 0xACE1u;
 
@@ -142,7 +190,9 @@ uint16_t random_obstacles(){
 	return random_number % 2;
 }
 
+//-----------SEZIONE 07 - GENERAZIONE DEGLI OSTACOLI------------
 
+uint16_t next_gap = MIN_gap;
 
 uint8_t generate_obstacles(void){
 	if(is_full()) return 0;
@@ -166,8 +216,6 @@ uint8_t generate_obstacles(void){
 	return add_obstacles(&obj);
 }
 
-uint16_t next_gap = MIN_gap;
-
 void update_generation(void) {
 	uint8_t last;
 	int16_t gap;
@@ -190,96 +238,12 @@ void update_generation(void) {
 	}
 }
 
-/*WAR: non so se tenere le posizione come argomenti per il draw_prob o prenderle direttamente dalla struttura*/
-
-// DONE BY AI: shared drawing helpers
-// Draw a square of LCD pixels, clipped to the 240 x 320 display.
-static void draw_cell(int x, int y, int size, uint16_t color) {
-    int x0 = x < 0 ? 0 : x;
-    int y0 = y < 0 ? 0 : y;
-    int x1 = x + size - 1;
-    int y1 = y + size - 1;
-    int row;
-
-    if (x1 > 239) x1 = 239;
-    if (y1 > 319) y1 = 319;
-    if (x0 > x1 || y0 > y1) return;
-
-    for (row = y0; row <= y1; row++)
-        LCD_DrawLine(x0, row, x1, row, color);
-}
-
-// DONE BY AI: shared RGB565 matrices in read-only memory.
-static const uint16_t cactus_sprite[CACTUS_dim * CACTUS_dim] = {
-    White, White, Green, White, White,
-    Green, White, Green, White, Green,
-    Green, White, Green, White, Green,
-    Green, Green, Green, Green, Green,
-    White, White, Green, White, White
-};
-static const uint16_t dyno_sprite[DYNO_dim * DYNO_dim] = {
-    White, White, Black, Black, Black,
-    White, White, Black, Black, White,
-    Black, White, Black, Black, White,
-    Black, Black, Black, Black, White,
-    White, Black, White, Black, White
-};
-static const uint16_t leaf_sprite[LEAF_dim * LEAF_dim] = {
-    White, 0x8400, 0x8400,
-    0x8400, 0x8400, 0x8400,
-    0x8400, White, White
-};
-
-// Draw an element at its existing coordinates, without modifying its matrix.
-static void draw_sprite(const struct element *obj) {
-    int i, j;
-    uint16_t color;
-    if (obj == NULL || obj->mx == NULL) return;
-    for (i = 0; i < obj->height; i++) {
-        for (j = 0; j < obj->width; j++) {
-            color = obj->mx[i * obj->width + j];
-            if (color != WHITE)
-                draw_cell(obj->x + j * SPRITE_SCALE,
-                          obj->y + i * SPRITE_SCALE, SPRITE_SCALE, color);
-        }
-    }
-}
-
-// DONE BY AI
-void draw_cactus(struct element *obj, int16_t x, int16_t y) {
-    obj->x = x;
-    obj->y = y;
-    obj->height = CACTUS_dim;
-    obj->width = CACTUS_dim;
-    obj->mx = cactus_sprite;
-    draw_sprite(obj);
-}
-
-// DONE BY AI
-void draw_dyno(struct element *obj, int16_t x, int16_t y) {
-    obj->x = x;
-    obj->y = y;
-    obj->height = DYNO_dim;
-    obj->width = DYNO_dim;
-    obj->mx = dyno_sprite;
-    draw_sprite(obj);
-}
-
-// DONE BY AI
-void draw_leaf(struct element *obj, int16_t x, int16_t y) {
-    obj->x = x;
-    obj->y = y;
-    obj->height = LEAF_dim;
-    obj->width = LEAF_dim;
-    obj->mx = leaf_sprite;
-    draw_sprite(obj);
-}
+//-----------SEZIONE 08 - MOVIMENTO, COLLISIONI E PUNTEGGIO (TODO)------------
 
 // TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
 // Original unfinished functions excluded from this first board test.
 
-#define JUMP_high 15
-#define JUMP_step 1
+//-----------SEZIONE 09 - SALTO E DOPPIO SALTO------------
 
 enum jump_state{
 	ON_GROUND, 
@@ -338,6 +302,72 @@ void update_jump(struct element *dyno){
 	}
 }
 
+//-----------SEZIONE 10 - RENDERING DEGLI SPRITE------------
+
+/*WAR: non so se tenere le posizione come argomenti per il draw_prob o prenderle direttamente dalla struttura*/
+
+// DONE BY AI: shared drawing helpers
+// Draw a square of LCD pixels, clipped to the 240 x 320 display.
+static void draw_cell(int x, int y, int size, uint16_t color) {
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + size - 1;
+    int y1 = y + size - 1;
+    int row;
+
+    if (x1 > 239) x1 = 239;
+    if (y1 > 319) y1 = 319;
+    if (x0 > x1 || y0 > y1) return;
+
+    for (row = y0; row <= y1; row++)
+        LCD_DrawLine(x0, row, x1, row, color);
+}
+
+// Draw an element at its existing coordinates, without modifying its matrix.
+static void draw_sprite(const struct element *obj) {
+    int i, j;
+    uint16_t color;
+    if (obj == NULL || obj->mx == NULL) return;
+    for (i = 0; i < obj->height; i++) {
+        for (j = 0; j < obj->width; j++) {
+            color = obj->mx[i * obj->width + j];
+            if (color != WHITE)
+                draw_cell(obj->x + j * SPRITE_SCALE,
+                          obj->y + i * SPRITE_SCALE, SPRITE_SCALE, color);
+        }
+    }
+}
+
+// DONE BY AI
+void draw_cactus(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = CACTUS_dim;
+    obj->width = CACTUS_dim;
+    obj->mx = cactus_sprite;
+    draw_sprite(obj);
+}
+
+// DONE BY AI
+void draw_dyno(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = DYNO_dim;
+    obj->width = DYNO_dim;
+    obj->mx = dyno_sprite;
+    draw_sprite(obj);
+}
+
+// DONE BY AI
+void draw_leaf(struct element *obj, int16_t x, int16_t y) {
+    obj->x = x;
+    obj->y = y;
+    obj->height = LEAF_dim;
+    obj->width = LEAF_dim;
+    obj->mx = leaf_sprite;
+    draw_sprite(obj);
+}
+
 // Temporary rendering for the first board test: erase only the old sprite.
 void refresh_interface(int16_t old_y) {
     int row;
@@ -349,6 +379,8 @@ void refresh_interface(int16_t old_y) {
     }
     draw_sprite(&dyno);
 }
+
+//-----------SEZIONE 11 - INTERFACCIA GRAFICA E GAME OVER------------
 
 void draw_background(void) {
     LCD_Clear(White);
@@ -419,21 +451,7 @@ TODO: as the obstacles array i can put an array called "struct element *some_aes
 clouds, sand and others...
  */
 
-
-volatile uint8_t flag_jump	 = 0;
-volatile uint8_t flag_start  = 0;
-volatile uint8_t flag_pause  = 0;
-volatile uint8_t flag_tick	 = 0;
-volatile uint8_t flag_second = 0;
-typedef enum{
-
-	READY, 
-	PLAYING,
-	PAUSED,
-	GAMEOVER
-} GameState;
-
-GameState gamestate = READY;
+//-----------SEZIONE 12 - MAIN E GESTIONE DELLA PARTITA------------
 
 int main(void) {
     int16_t old_y;
@@ -526,4 +544,3 @@ int main(void) {
 /*********************************************************************************************************
       END FILE
 *********************************************************************************************************/
-
