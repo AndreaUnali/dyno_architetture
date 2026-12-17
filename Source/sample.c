@@ -41,11 +41,11 @@ extern uint8_t ScaleFlag; // <- ScaleFlag needs to visible in order for the emul
 //-----------SEZIONE 02 - COSTANTI, STRUTTURE E DATI DI GIOCO------------
 
 // avaiable pixels (nxn) for each element 
-#define DYNO_dim 5
-#define CACTUS_dim 5
-#define LEAF_dim 3
+#define DYNO_dim 12
+#define CACTUS_dim 14
+#define LEAF_dim 7
 #define WHITE White // AI: use the LCD library color
-#define SPRITE_SCALE 4   // AI: one matrix cell = 4 x 4 LCD pixels
+#define SPRITE_SCALE 2   // AI: one matrix cell = 2 x 2 LCD pixels
 #define GROUND_y 280
 
 
@@ -70,11 +70,12 @@ volatile uint32_t tot_added_time = 0;
 volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
 
 #define MAX_obstacles 3 //max current obstacles
-#define MIN_gap 60		// min space between 2 obstacles
-#define MAX_gap 180		// max space between 2 obstacles
+#define MIN_gap 200		// min space between 2 obstacles
+#define MAX_gap 225		// max space between 2 obstacles
 
-#define JUMP_high 15
-#define JUMP_step 1
+#define JUMP_high 26
+#define JUMP_step 2
+#define DEFAULT_speed 5
 
 //-----------SEZIONE 03 - FLAG INTERRUPT E MACCHINA A STATI------------
 
@@ -97,23 +98,43 @@ GameState gamestate = READY;
 
 // DONE BY AI: shared RGB565 matrices in read-only memory.
 static const uint16_t cactus_sprite[CACTUS_dim * CACTUS_dim] = {
-    White, White, Green, White, White,
-    Green, White, Green, White, Green,
-    Green, White, Green, White, Green,
-    Green, Green, Green, Green, Green,
-    White, White, Green, White, White
+    White, White, White, White, White, 0xF7BE, 0xF7BE, 0xF7BE, White, White, White, White, White, White,
+    White, White, White, White, White, 0xF1A6, 0xF1A6, 0xF1A6, 0xF1A6, White, White, White, White, White,
+    White, White, White, White, 0xB0C4, 0xF1A6, 0xF1A6, 0xF1A6, 0xF1A6, 0xB0C4, White, White, White, White,
+    White, White, White, White, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, White, White, White, White,
+    White, 0xF7BE, 0xF7BE, White, White, 0x04A6, 0x37CD, 0x37CD, 0x04A6, White, White, White, White, White,
+    White, 0xF1A6, 0xF1A6, 0xF1A6, White, 0x04A6, 0x37CD, 0x9FCE, 0x04A6, White, White, 0xF7BE, 0xF7BE, White,
+    0xF7BE, 0xF1A6, 0xF1A6, 0xB0C4, 0xF7BE, 0x04A6, 0x37CD, 0x9FCE, 0x04A6, White, 0xF1A6, 0xF1A6, 0xF1A6, White,
+    0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, 0x04A6, 0x37CD, 0x37CD, 0x04A6, 0xF7BE, 0xF1A6, 0xF1A6, 0xB0C4, 0xF7BE,
+    0x04A6, 0x37CD, 0x9FCE, 0x04A6, White, 0x04A6, 0x37CD, 0x37CD, 0x04A6, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE,
+    0x04A6, 0x37CD, 0x37CD, 0x04A6, White, 0x04A6, 0x37CD, 0x9FCE, 0x04A6, White, 0x04A6, 0x37CD, 0x9FCE, 0x04A6,
+    0x04A6, 0x37CD, 0x37CD, 0x04A6, 0x04A6, 0x37CD, 0x37CD, 0x37CD, 0x04A6, 0x04A6, 0x04A6, 0x37CD, 0x9FCE, 0x04A6,
+    White, 0x04A6, 0x04A6, 0x37CD, 0x37CD, 0x37CD, 0x37CD, 0x37CD, 0x37CD, 0x37CD, 0x04A6, 0x04A6, 0x04A6, White,
+    White, White, White, White, White, 0x04A6, 0x37CD, 0x37CD, 0x04A6, White, White, White, White, White,
+    White, White, White, White, White, 0x04A6, 0x04A6, 0x04A6, 0x04A6, White, White, White, White, White
 };
 static const uint16_t dyno_sprite[DYNO_dim * DYNO_dim] = {
-    White, White, Black, Black, Black,
-    White, White, Black, Black, White,
-    Black, White, Black, Black, White,
-    Black, Black, Black, Black, White,
-    White, Black, White, Black, White
+    White, White, White, White, White, 0x10A9, 0x10A9, 0x10A9, 0x10A9, 0x10A9, 0x10A9, White,
+    White, White, White, White, 0x10A9, 0x65BF, 0x65BF, 0x65BF, 0x65BF, 0x65BF, 0x249C, 0x10A9,
+    White, White, White, White, 0x10A9, 0x65BF, 0x65BF, 0x0843, 0x0843, 0x249C, 0x249C, 0x10A9,
+    White, White, White, White, 0x10A9, 0x65BF, 0x65BF, 0xE73F, 0x0843, 0x249C, 0x249C, 0x10A9,
+    White, White, White, White, 0x10A9, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x10A9, White,
+    White, White, White, White, 0x10A9, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x10A9,
+    0x10A9, White, White, White, 0x10A9, 0x249C, 0x249C, 0x10A9, 0x10A9, 0x10A9, 0x10A9, White,
+    0x10A9, 0x249C, White, 0x10A9, 0x249C, 0x249C, 0x249C, 0x249C, 0x9E9F, White, White, White,
+    0x10A9, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x9E9F, White, White, White,
+    White, 0x10A9, 0x249C, 0x249C, 0x249C, 0x249C, 0x249C, 0x9E9F, 0x10A9, White, White, White,
+    White, White, 0x10A9, 0x10A9, 0x249C, 0x10A9, 0x249C, 0x10A9, White, White, White, White,
+    White, White, White, 0x10A9, 0x10A9, White, 0x10A9, 0x10A9, White, White, White, White
 };
 static const uint16_t leaf_sprite[LEAF_dim * LEAF_dim] = {
-    White, 0x8400, 0x8400,
-    0x8400, 0x8400, 0x8400,
-    0x8400, White, White
+    White, White, White, 0xB9A2, 0xB9A2, 0xB9A2, White,
+    White, White, 0xB9A2, 0xFE45, 0xFE45, 0xFE45, 0xB9A2,
+    White, 0xB9A2, 0xFE45, 0xFE45, 0xD365, 0xB9A2, 0xB9A2,
+    0xB9A2, 0xFE45, 0xD365, 0xFE45, 0xB9A2, 0xB9A2, 0xB9A2,
+    0xB9A2, 0xB9A2, 0xD365, 0xD365, 0xB9A2, 0xB9A2, White,
+    0xB9A2, 0xD365, 0xB9A2, 0xB9A2, 0xB9A2, White, White,
+    0x6A03, 0xB9A2, 0xB9A2, White, White, White, White
 };
 
 //-----------SEZIONE 05 - CIRCULAR BUFFER DEGLI OSTACOLI------------
@@ -171,9 +192,9 @@ uint16_t random_number(void){
 	uint16_t bit;
 
 	bit = ( (lfsr >> 0)^
-			(lfsr >> 1)^
 			(lfsr >> 2)^
-			(lfsr >> 3)) & 1u;
+			(lfsr >> 3)^
+			(lfsr >> 5)) & 1u;
 
 	lfsr = (lfsr >> 1) | (bit << 15);
 	return lfsr;
@@ -181,13 +202,13 @@ uint16_t random_number(void){
 }
 
 //done by AI
-uint16_t randon_gap(void){
-	return MIN_gap + randon_number() % (MAX_gap - MINgap + 1);
+uint16_t random_gap(void){
+	return MIN_gap + random_number() % (MAX_gap - MIN_gap + 1);
 }
 
 //pick the type of the obstacle
 uint16_t random_obstacles(){
-	return random_number % 2;
+	return random_number() % 2;
 }
 
 //-----------SEZIONE 07 - GENERAZIONE DEGLI OSTACOLI------------
@@ -198,19 +219,19 @@ uint8_t generate_obstacles(void){
 	if(is_full()) return 0;
 
 	struct element obj;
-	if(random_obatacles()){//cactus
+	if(random_obstacles()){//cactus
 		obj.x = 239;//limite destro e piano piano lo faccio entrare a schermo
 		obj.y = GROUND_y - CACTUS_dim * SPRITE_SCALE;
-		obj.height = CATCUS_dim;
+		obj.height = CACTUS_dim;
 		obj.width = CACTUS_dim;
-		*obj.mx = cactus_sprite;
+		obj.mx = cactus_sprite;
 
 	}else{//leaf
 		obj.x = 239;//limite destro e piano piano lo faccio entrare a schermo
 		obj.y = GROUND_y - LEAF_dim * SPRITE_SCALE;
 		obj.height = LEAF_dim;
 		obj.width = LEAF_dim;
-		*obj.mx = LEAF_sprite;
+		obj.mx = leaf_sprite;
 	}
 
 	return add_obstacles(&obj);
@@ -243,28 +264,36 @@ void update_generation(void) {
 // TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
 // Original unfinished functions excluded from this first board test.
 
-uint8_t speed = 3 //pixel per tick
+uint8_t speed = DEFAULT_speed; //pixel per tick
+
+//check if dyno jump the curr obstacle 
+void update_score(struct element *obj, int16_t old_right) {
+
+	    int16_t new_right = obj->x + obj->width * SPRITE_SCALE;
+
+		    if (old_right > dyno.x && new_right <= dyno.x)
+				        score += 10 * multiplier;
+}
 
 void refresh_pos(){
 	for(int i = 0; i < count; i++){
-		uint16_t idx = (head + i) % MAX_obstacels;
-		obstaces[idx].x -= speed;
+		int16_t idx = (head + i) % MAX_obstacles;
+		int16_t old_right = obstacles[idx].x + obstacles[idx].width * SPRITE_SCALE;
+		obstacles[idx].x -= speed;
+		update_score(&obstacles[idx], old_right);
 	}
 	// se rispetto il gap può uscire un solo ostacolo per refresh, se fossero più di due significa che sarebbero sovraposti
-	if (!is_empty() &&
-			    obstacles[head].x +
-				    obstacles[head].width * SPRITE_SCALE <= 0)
-	{
+	if (!is_empty() &&obstacles[head].x + obstacles[head].width * SPRITE_SCALE <= 0){
 		    rem_obstacles();
 	}
 }
 
 uint8_t check_collision(struct element *obj){
-	int32_t x_dyno = dyno->x + (dyno->width * SPRITE_SCALE);
+	int32_t x_dyno = dyno.x + (dyno.width * SPRITE_SCALE);
 	if(x_dyno <= obj->x) //no collision: dyno too left
 		return 0;
 
-	int32_t y_dyno = dyno->y + (dyno->heigth * SPRITE_SCALE);
+	int32_t y_dyno = dyno.y + (dyno.height * SPRITE_SCALE);
 	if(y_dyno <= obj->y) //no collision: dyno too high
 		return 0;
 
@@ -274,32 +303,34 @@ uint8_t check_collision(struct element *obj){
 
 // here we are in overlap case, need to check if no-white pixels touches
 //define the region
-	int16_t x_start = dyno->x > obj->x	? dyno->x : obj->x;
-	int16_t y_start = dyno->y > obj->y	? dyno->y : obj->y;
-	int16_t x_end   = x_dyno  >	obj->x	? x_dyno  : obj->x;
-	int16_t x_end   =  y_dyno >	obj->y	? y_dyno  : obj->y;
+	int16_t x_start = dyno.x > obj->x	? dyno.x : obj->x;
+	int16_t y_start = dyno.y > obj->y	? dyno.y : obj->y;
+	int16_t y_obj = obj->y + obj->height * SPRITE_SCALE;
+	int16_t x_end = x_dyno < x_obj ? x_dyno : x_obj;
+	int16_t y_end = y_dyno < y_obj ? y_dyno : y_obj;
 
 	//find the collision
 	for(int y = y_start; y < y_end; y++){
 		for(int x = x_start; x < x_end; x++){
 			
 			//dyno coord
-			int16_t row_dyno = (y - dyno->y) / SPRITE_SCALE;
-			int16_t col_dyno = (x - dyno->x) / SPRITE_SCALE;
+			int16_t row_dyno = (y - dyno.y) / SPRITE_SCALE;
+			int16_t col_dyno = (x - dyno.x) / SPRITE_SCALE;
 			
 			//obj coord	
 			int16_t row_obj = (y - obj->y) / SPRITE_SCALE;
-			int16_t row_obj = (x - obj->x) / SPRITE_SCALE;
+			int16_t col_obj = (x - obj->x) / SPRITE_SCALE;
 		
 			//pixels color
-			uint16_t color_dyno = dyno.mx[row_dyno * dyno->width + col_dyno];
-			uint16_t color_obj = obj.mx[row_obj * obj->width + col_obj];
+			uint16_t color_dyno = dyno.mx[row_dyno * dyno.width + col_dyno];
+			uint16_t color_obj = obj->mx[row_obj * obj->width + col_obj];
 			
 			//if both pixels are no white means dyno is touching something
 			if(color_dyno != WHITE && color_obj != WHITE)
 				return 1;//collision founded
 		}
 	}
+	return 0;
 }
 
 
@@ -453,16 +484,10 @@ void draw_leaf(struct element *obj, int16_t x, int16_t y) {
 
 // Temporary rendering for the first board test: erase only the old sprite.
 void refresh_interface(void) {
-    int row;
-    for (row = 0; row < dyno.height * SPRITE_SCALE; row++) {
-        LCD_DrawLine(dyno.x, old_y + row,
-                     dyno.x + dyno.width * SPRITE_SCALE - 1,
-                     old_y + row, White);
-    }
     draw_sprite(&dyno);
 
 	for(int i = 0; i < count; i++){
-		draw_sprite(&obstacles[i]);
+		draw_sprite(&obstacles[(head + i) % MAX_obstacles]);
 	}
 }
 
@@ -521,11 +546,23 @@ void draw_gameover(void) {
         for (row = 0; row < 7; row++) {
             for (col = 0; col < 5; col++) {
                 if (title[k][row] & (1u << (4 - col)))
-                    draw_cell(14 + (k * 6 + col) * 4,
-                              104 + row * 4, 4, 0xF800);
+                    draw_cell(16 + (k * 6 + col) * 4,
+                              106 + row * 4, 4, 0xC638);
             }
         }
     }
+
+    for (k = 0; k < 9; k++) {
+        for (row = 0; row < 7; row++) {
+            for (col = 0; col < 5; col++) {
+                if (title[k][row] & (1u << (4 - col)))
+                    draw_cell(14 + (k * 6 + col) * 4,
+                              104 + row * 4, 4, k < 4 ? 0x19BB : 0xE986);
+            }
+        }
+    }
+    LCD_DrawLine(24, 94, 215, 94, 0xC638);
+    LCD_DrawLine(24, 140, 215, 140, 0xC638);
 
     GUI_Text(12, 150, (uint8_t *)messages[choice][0], Black, White);
     if (messages[choice][1][0] != '\0')
@@ -589,6 +626,7 @@ int main(void) {
                 }
 
                 if (flag_tick) {
+                    uint32_t old_score = score;
                     flag_tick = 0;
 
 					erase_elements();
@@ -599,10 +637,13 @@ int main(void) {
 						uint8_t idx = (head + i) % MAX_obstacles;
 						if(check_collision(&obstacles[idx])){
 							gamestate = GAMEOVER;
+							break;
 						}
 					}
 					if(gamestate == GAMEOVER) break;
                     refresh_interface();
+                    if (score != old_score)
+                        draw_header(time, score);
                 }
 
                 if (flag_second) {
@@ -629,11 +670,13 @@ int main(void) {
 
             case GAMEOVER:
                 // TODO: SVC and reset. For now reset the physical board.
-				disable_timer(0);
-				disable_timer(1);
-				draw_gameover();
-				gameover_drawn = 1;
-                break;
+				if(!gameover_drawn){
+					disable_timer(0);
+					disable_timer(1);
+					draw_gameover();
+					gameover_drawn = 1;
+				}
+				break;
         }
     }
 }
