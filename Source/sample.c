@@ -67,16 +67,128 @@ struct element dyno;
 uint32_t score = 0;
 uint8_t multiplier = 1;
 
-#define MAX_obstacles 5 //max current obstacles
-#define MIN_gab 60		// min space between 2 obstacles
-#define MAX_gab 180		// max space between 2 obstacles
+
+// implement a circular buffer for the obtsacles
+#define MAX_obstacles 3 //max current obstacles
+#define MIN_gap 60		// min space between 2 obstacles
+#define MAX_gap 180		// max space between 2 obstacles
 struct element obstacles[MAX_obstacles];
 uint8_t head = 0;
 uint8_t tail = 0;
 uint8_t count = 0;
 
 
+uint8_t is_empty(void){
+	if(count == 0)
+		return 1;
+	return 0;
+}
 
+uint8_t is_full(void){
+	if(count == MAX_obstacles){
+		return 1;
+	}
+	return 0;
+}
+
+
+uint8_t add_obstacles(struct element *obj){
+	if(!is_full()){
+		obstacles[tail] = *obj;
+		tail++;
+		if(tail >= MAX_obstacles) tail = 0;
+		count++;
+		return 1;
+	}
+	return 0;
+}
+
+uint8_t rem_obstacles(void){
+	if(!is_empty()){
+		head++;
+		if(head >= MAX_obstacles) head = 0;
+		count--;
+		return 1;
+	}
+	return 0;
+}
+
+
+
+static uint16_t lfsr = 0xACE1u;
+
+
+// gen the randon number based on lfsr method
+uint16_t random_number(void){
+	uint16_t bit;
+
+	bit = ( (lfsr >> 0)^
+			(lfsr >> 1)^
+			(lfsr >> 2)^
+			(lfsr >> 3)) & 1u;
+
+	lfsr = (lfsr >> 1) | (bit << 15);
+	return lfsr;
+			
+}
+
+//done by AI
+uint16_t randon_gap(void){
+	return MIN_gap + randon_number() % (MAX_gap - MINgap + 1);
+}
+
+//pick the type of the obstacle
+uint16_t random_obstacles(){
+	return random_number % 2;
+}
+
+
+
+uint8_t generate_obstacles(void){
+	if(is_full()) return 0;
+
+	struct element obj;
+	if(random_obatacles()){//cactus
+		obj.x = 239;//limite destro e piano piano lo faccio entrare a schermo
+		obj.y = GROUND_y - CACTUS_dim * SPRITE_SCALE;
+		obj.height = CATCUS_dim;
+		obj.width = CACTUS_dim;
+		*obj.mx = cactus_sprite;
+
+	}else{//leaf
+		obj.x = 239;//limite destro e piano piano lo faccio entrare a schermo
+		obj.y = GROUND_y - LEAF_dim * SPRITE_SCALE;
+		obj.height = LEAF_dim;
+		obj.width = LEAF_dim;
+		*obj.mx = LEAF_sprite;
+	}
+
+	return add_obstacles(&obj);
+}
+
+uint16_t next_gap = MIN_gap;
+
+void update_generation(void) {
+	uint8_t last;
+	int16_t gap;
+
+	 if (is_full())
+		 return;
+
+	 if (is_empty()) {
+		 if (generate_obstacles())
+			 next_gap = random_gap();
+		 return;
+	 }
+	last = (tail + MAX_obstacles - 1) % MAX_obstacles;
+	gap = 239 - (obstacles[last].x +
+	obstacles[last].width * SPRITE_SCALE);
+
+	if (gap >= next_gap) {
+		if (generate_obstacles())
+			 next_gap = random_gap();
+	}
+}
 
 /*WAR: non so se tenere le posizione come argomenti per il draw_prob o prenderle direttamente dalla struttura*/
 
@@ -166,7 +278,7 @@ void draw_leaf(struct element *obj, int16_t x, int16_t y) {
 // TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
 // Original unfinished functions excluded from this first board test.
 
-#define JUMP_high 10
+#define JUMP_high 15
 #define JUMP_step 1
 
 enum jump_state{
@@ -374,9 +486,8 @@ int main(void) {
                     flag_tick = 0;
                     old_y = dyno.y;
                     update_jump(&dyno);
-                    // refresh_pos(...);
-                    // check_impact(...);
-                    // update_score(...);
+                    refresh_pos();
+					update_generation();
                     refresh_interface(old_y);
                 }
 
