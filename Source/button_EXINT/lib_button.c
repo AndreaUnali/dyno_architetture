@@ -1,6 +1,7 @@
 
 #include "button.h"
 #include "lpc17xx.h"
+extern uint32_t SystemFrequency; 
 
 /**
  * @brief  Function that initializes Buttons
@@ -26,7 +27,7 @@ void BUTTON_init(void) {
   LPC_SC->EXTMODE |= 0x07;
   LPC_SC->EXTPOLAR &= ~0x07;
   LPC_SC->EXTINT = 0X07;
-  SysTick_Config(SystemCoreClock / 200);
+  SysTick_Config(SystemFrequency / 200);
   NVIC_SetPriority(SysTick_IRQn, 4);
 
 }
