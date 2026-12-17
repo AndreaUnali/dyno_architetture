@@ -26,7 +26,7 @@ void BUTTON_init(void) {
   LPC_SC->EXTMODE |= 0x07;
   LPC_SC->EXTPOLAR &= ~0x07;
   LPC_SC->EXTINT = 0X07;
-  ysTick_Config(SystemCoreClock / 200);
+  SysTick_Config(SystemCoreClock / 200);
   NVIC_SetPriority(SysTick_IRQn, 4);
 
 }

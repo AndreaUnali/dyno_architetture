@@ -17,11 +17,11 @@ typedef enum {
 }current_state;
 
 struct button{
-	curent_state state;
+	current_state state;
 	int8_t tick_inrow;
-	volatile int8_t *flag;
+	volatile uint8_t *flag;
 	int8_t pin; 
-}
+};
 
 
 volatile struct button buttons[3] ={
@@ -37,12 +37,11 @@ void handle_button(int8_t idx){
 
 	buttons[idx].state = WAIT_press;
 	buttons[idx].tick_inrow = 0;
-	*buttons[idx].flag = 1;
 
 	LPC_SC->EXTINT = (1u << idx);
 }
 
- EINT0_IRQHandler(void){
+ void EINT0_IRQHandler(void){
 	handle_button(0);
 }
 
@@ -62,9 +61,9 @@ static void rearm_button(uint8_t idx) {
 }
 
 #define DEB_ticks 4
-void update_button(void){
-	uint8_t pressed = !(LPC_GPIO2->FIOPIN & (1u << buttons.pin));
+void update_buttons(void){
 	for(int i = 0; i < 3; i++){
+		uint8_t pressed = !(LPC_GPIO2->FIOPIN & (1u << buttons[i].pin));
 		if(buttons[i].state == UP){
 			continue;
 		}
