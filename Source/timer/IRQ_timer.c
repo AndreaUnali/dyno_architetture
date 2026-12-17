@@ -9,6 +9,7 @@
 *********************************************************************************************************/
 #include <string.h>
 #include "LPC17xx.h"
+#include "lpc17xx.h"
 #include "timer.h"
 #include "../GLCD/GLCD.h" 
 #include "../TouchPanel/TouchPanel.h"
@@ -17,8 +18,8 @@
 
 
 extern volatile int down;
-extern volatile uint8_t flag_tick = 0;
-extern volatile uint8_t flag_second = 0;
+extern volatile uint8_t flag_tick;
+extern volatile uint8_t flag_second;
 
 /******************************************************************************
 ** Function name:		Timer0_IRQHandler

@@ -245,9 +245,9 @@ void draw_background(void) {
 
 void draw_header(uint32_t time, uint32_t score) {
     char text[30];
-    snprintf(text, sizeof(text), "TIME: %lu   ", (unsigned long)time);
+    sprintf(text, "TIME: %lu   ", (unsigned long)time);
     GUI_Text(3, 5, (uint8_t *)text, Black, White);
-    snprintf(text, sizeof(text), "SCORE: %lu x%u   ",
+    sprintf(text, "SCORE: %lu x%u   ",
              (unsigned long)score, (unsigned int)multiplier);
     GUI_Text(3, 23, (uint8_t *)text, Black, White);
 }
