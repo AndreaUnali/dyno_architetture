@@ -86,6 +86,7 @@ volatile uint8_t flag_pause  = 0;
 volatile uint8_t flag_tick	 = 0;
 volatile uint8_t flag_second = 0;
 volatile uint8_t flag_bonus  = 0;
+volatile uint8_t bonus_time  = 0;
 typedef enum{
 
 	READY, 
@@ -337,18 +338,8 @@ uint8_t check_collision(struct element *obj){
 
 // sort randomly a bonus and show in the screen, how many times bonus can appear depends on how often this fucion will be called
 enum direction gen_bonus(){
-	uint16_t num = randon_number();
-	if(num % 2 == 0){
-		if(num & 0x0100 == 0x0100)
-			return CENTER;
-		if(num & 0x1000 == 0x1000)
-			return UP;
-		if(num & 0x0010 == 0x0010)
-			return DOWN;
-		if (num & 0x1100 == 0x1100)
-			return LEFT;
-		if(num & 0x0110 == 0x0110)
-			return RIGHT;
+	if(random_number() % 5 == 0){
+		return 1 + random_number() % 5;
 	}
 	return NONE;
 }

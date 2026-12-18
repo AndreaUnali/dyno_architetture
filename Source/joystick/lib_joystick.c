@@ -17,7 +17,7 @@
 // helped by ai
 void joystick_init(void) {
 	/* joystick all direction functionality */
-	LPC_PINCON->PINSEL3 &= ~(0x33FFu << 18);	
+	LPC_PINCON->PINSEL3 &= ~(0x3FFu << 18);	
 	/* joystick center functionality */
-	LPC_GPIO1->FIODIR   &= ~(0x1Fu << 25);	/
+	LPC_GPIO1->FIODIR   &= ~(0x1Fu << 25);	
 }

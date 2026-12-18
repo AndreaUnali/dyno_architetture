@@ -30,7 +30,7 @@ enum direction read_joystick(){
 		LED_Out(3);
 		return RIGHT;
 	}
-	if(!(LPC_GPIO->FIOPIN &  (1u << 27))){
+	if(!(LPC_GPIO1->FIOPIN &  (1u << 27))){
 		return LEFT;
 	}
 	if(!(LPC_GPIO1->FIOPIN & (1u << 26))){
