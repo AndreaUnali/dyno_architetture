@@ -348,25 +348,35 @@ enum direction gen_bonus(){
 }
 
 // fuction that calls the read_joystick, updare eventually the multyplier
-void bonus(enum direction bonus){
-	if(read_joystick() == bonus){
+void draw_bonus(enum direction dir);
+
+void end_bonus(void){
+	flag_bonus = 0;
+	bonus_time = 0;
+	last_bonus = 0;
+	required_direction = NONE;
+	draw_bonus(NONE);
+}
+
+void bonus(enum direction expected){
+	enum direction selected = read_joystick();
+	if(selected == NONE) return;
+
+	if(selected == expected){
 		if(multiplier < 3)
 			multiplier++;
-		flag_bonus = 0;
-		last_bonus= 0;
 	}else{
 		multiplier = 1;
 	}
-	return;
+	end_bonus();
 }
 
-void start_bonus(){
+void start_bonus(void){
 	required_direction = gen_bonus();
 	if(required_direction != NONE){
 		flag_bonus = 1;
 		bonus_time = 0;
-		draw_bonus(dir);
-		bonus(dir);
+		draw_bonus(required_direction);
 	}
 }
 
@@ -467,25 +477,20 @@ static void draw_sprite(const struct element *obj) {
 
 
 
-void erase_sprite(const struct element *obj) {
-	 for (int i = 0; i < obj->height; i++) {
-		 for (int j = 0; j < obj->width; j++) {
-			 draw_cell(obj->x + j * SPRITE_SCALE,
-						obj->y + i * SPRITE_SCALE,
-						SPRITE_SCALE, White);
-		  }
-	}
+static struct element old_frame[MAX_obstacles + 1];
+static uint8_t old_frame_count;
+
+static uint8_t capture_frame(struct element *frame){
+	uint8_t i;
+	frame[0] = dyno;
+	for(i = 0; i < count; i++)
+		frame[i + 1] = obstacles[(head + i) % MAX_obstacles];
+	return count + 1;
 }
 
-
-
-void erase_elements(){
-	erase_sprite(&dyno);
-	for(int i = 0; i < count; i++){
-		erase_sprite(&obstacles[(head + i) % MAX_obstacles]);
-	}
+void save_frame(void){
+	old_frame_count = capture_frame(old_frame);
 }
-
 
 // DONE BY AI
 void draw_cactus(struct element *obj, int16_t x, int16_t y) {
@@ -519,17 +524,106 @@ void draw_leaf(struct element *obj, int16_t x, int16_t y) {
 
 // mustn't be a pop up but a little row in the sky
 void draw_bonus(enum direction dir){
+    static const uint16_t arrow[9] = {
+        0x010, 0x038, 0x07C, 0x0FE, 0x1FF,
+        0x038, 0x038, 0x038, 0x038
+    };
+    int row, col, x, y, visible;
 
+    if(dir == NONE){
+        draw_cell(106, 90, 27, White);
+        return;
+    }
+
+    for(row = 0; row < 9; row++){
+        for(col = 0; col < 9; col++){
+            x = col;
+            y = row;
+            visible = (arrow[row] & (1u << (8 - col))) != 0;
+            switch(dir){
+                case DOWN: y = 8 - row; break;
+                case LEFT: x = row; y = 8 - col; break;
+                case RIGHT: x = 8 - row; y = col; break;
+                case CENTER:
+                    visible = (row - 4) * (row - 4) +
+                              (col - 4) * (col - 4) <= 9;
+                    break;
+                default: break;
+            }
+            if(visible)
+                draw_cell(106 + x * 3, 90 + y * 3, 3, 0x057F);
+        }
+    }
 }
 
+static void compose_row(uint16_t *pixels, const struct element *frame,
+                        uint8_t n, int y){
+    int x, col, px, k, row, i;
+    uint16_t color;
+    const struct element *obj;
 
-// Temporary rendering for the first board test: erase only the old sprite.
-void refresh_interface(void) {
-    draw_sprite(&dyno);
+    for(x = 0; x < 240; x++)
+        pixels[x] = White;
 
-	for(int i = 0; i < count; i++){
-		draw_sprite(&obstacles[(head + i) % MAX_obstacles]);
-	}
+    for(i = 0; i < n; i++){
+        obj = &frame[i];
+        if(obj->mx == NULL || y < obj->y ||
+           y >= obj->y + obj->height * SPRITE_SCALE)
+            continue;
+
+        row = (y - obj->y) / SPRITE_SCALE;
+
+        for(col = 0; col < obj->width; col++){
+            color = obj->mx[row * obj->width + col];
+            if(color == White) continue;
+            x = obj->x + col * SPRITE_SCALE;
+            for(k = 0; k < SPRITE_SCALE; k++){
+                px = x + k;
+                if(px >= 0 && px < 240)
+                    pixels[px] = color;
+            }
+        }
+    }
+}
+
+void refresh_interface(void){
+    static uint16_t old_row[240], new_row[240];
+    struct element new_frame[MAX_obstacles + 1];
+    uint8_t new_count = capture_frame(new_frame);
+    int top = GROUND_y, bottom = 0;
+    int i, y, x, start, edge;
+    uint16_t color;
+
+    for(i = 0; i < old_frame_count; i++){
+        if(old_frame[i].y < top) top = old_frame[i].y;
+        edge = old_frame[i].y + old_frame[i].height * SPRITE_SCALE;
+        if(edge > bottom) bottom = edge;
+    }
+    for(i = 0; i < new_count; i++){
+        if(new_frame[i].y < top) top = new_frame[i].y;
+        edge = new_frame[i].y + new_frame[i].height * SPRITE_SCALE;
+        if(edge > bottom) bottom = edge;
+    }
+    if(top < 0) top = 0;
+    if(bottom > GROUND_y) bottom = GROUND_y;
+
+    for(y = top; y < bottom; y++){
+        compose_row(old_row, old_frame, old_frame_count, y);
+        compose_row(new_row, new_frame, new_count, y);
+        x = 0;
+        while(x < 240){
+            if(old_row[x] == new_row[x]){
+                x++;
+                continue;
+            }
+            start = x;
+            color = new_row[x++];
+            while(x < 240 && old_row[x] != new_row[x] &&
+                  new_row[x] == color)
+                x++;
+            LCD_DrawLine(start, y, x - 1, y, color);
+        }
+    }
 }
 
 
@@ -669,9 +763,10 @@ int main(void) {
 
                 if (flag_tick) {
 					uint32_t old_score = score;
+                    uint8_t old_multiplier = multiplier;
                     flag_tick = 0;
 
-					erase_elements();
+					save_frame();
                     update_jump(&dyno);
                     refresh_pos();
 
@@ -680,7 +775,6 @@ int main(void) {
 					}else{
 						bonus(required_direction);
 					}
-					update_generation();
 					for(uint8_t i = 0; i < count; i++){
 						uint8_t idx = (head + i) % MAX_obstacles;
 						if(check_collision(&obstacles[idx])){
@@ -690,24 +784,25 @@ int main(void) {
 					}
 					if(gamestate == GAMEOVER) break;
                     refresh_interface();
-                    if (score != old_score)
+                    if (score != old_score || multiplier != old_multiplier)
                         draw_header(time, score);
                 }
 
                 if (flag_second) {
-					if(flag_bonus){
-						bonus_time++:
-						start_bonus();
-					}else{
-						last_bonus++;
-					}
-
                     flag_second = 0;
                     if (time > 0) time--;
-                    draw_header(time, score);
                     if (time == 0) {
                         gamestate = GAMEOVER;
+                    } else if (flag_bonus) {
+                        bonus_time++;
+                        if (bonus_time >= 5)
+                            end_bonus();
+                    } else {
+                        if (last_bonus < 255)
+                            last_bonus++;
+                        start_bonus();
                     }
+                    draw_header(time, score);
                 }
                 break;
 
@@ -739,3 +834,4 @@ int main(void) {
 /*********************************************************************************************************
       END FILE
 *********************************************************************************************************/
+
