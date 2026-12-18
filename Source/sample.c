@@ -65,7 +65,7 @@ uint8_t multiplier = 1;
 
 volatile int down = 0;
 
-volatile uint32_t time  = 10;
+volatile uint32_t time  = 100                                                                                                                                                                                                                                                                                                                                             ;
 volatile uint32_t tot_added_time = 0;
 
 volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
@@ -528,6 +528,7 @@ void draw_bonus(enum direction dir){
         0x010, 0x038, 0x07C, 0x0FE, 0x1FF,
         0x038, 0x038, 0x038, 0x038
     };
+
     int row, col, x, y, visible;
 
     if(dir == NONE){
@@ -535,23 +536,40 @@ void draw_bonus(enum direction dir){
         return;
     }
 
+    if(dir == CENTER){
+        for(row = 0; row < 9; row++){
+            for(col = 0; col < 9; col++){
+                int r = (row-4)*(row-4) +
+                        (col-4)*(col-4);
+
+                if(r <= 19)
+                    draw_cell(106 + col*3,
+                              90 + row*3, 3,
+                              r > 12 ? 0x19BB : 0x057F);
+            }
+        }
+
+        GUI_Text(111, 95, (uint8_t *)"OK",
+                 White, 0x057F);
+        return;
+    }
+
     for(row = 0; row < 9; row++){
         for(col = 0; col < 9; col++){
             x = col;
             y = row;
-            visible = (arrow[row] & (1u << (8 - col))) != 0;
+            visible = (arrow[row] & (1u << (8-col))) != 0;
+
             switch(dir){
-                case DOWN: y = 8 - row; break;
-                case LEFT: x = row; y = 8 - col; break;
-                case RIGHT: x = 8 - row; y = col; break;
-                case CENTER:
-                    visible = (row - 4) * (row - 4) +
-                              (col - 4) * (col - 4) <= 9;
-                    break;
+                case DOWN: y = 8-row; break;
+                case LEFT: x = row; y = 8-col; break;
+                case RIGHT: x = 8-row; y = col; break;
                 default: break;
             }
+
             if(visible)
-                draw_cell(106 + x * 3, 90 + y * 3, 3, 0x057F);
+                draw_cell(106 + x*3, 90 + y*3,
+                          3, 0x057F);
         }
     }
 }
@@ -653,7 +671,6 @@ void show_stats(void) {
 
 // DONE BY AI: title in a custom 5 x 7 pixel font + random message.
 void draw_gameover(void) {
-    // G, A, M, E, space, O, V, E, R. Each number encodes one row.
     static const uint8_t title[9][7] = {
         {14,17,16,23,17,17,14},
         {14,17,17,31,17,17,17},
@@ -665,6 +682,7 @@ void draw_gameover(void) {
         {31,16,16,30,16,16,31},
         {30,17,17,30,20,18,17}
     };
+
     static const char *const messages[5][2] = {
         {"Era scritto nelle stelle", ""},
         {"Ne devi mangiare", "pasta asciutta ancora"},
@@ -672,36 +690,53 @@ void draw_gameover(void) {
         {"Sbagliando si impara,", "ma tu non impari mai"},
         {"Toc Toc, chi e?", "Un perdente"}
     };
+
+    static int last_choice = -1;
+
     int k, row, col;
-    int choice = rand() % 5;
+    int choice = (random_number() ^
+                  LPC_TIM0->TC ^
+                  LPC_TIM1->TC) % 5;
+
+    if(choice == last_choice)
+        choice = (choice + 1 + random_number() % 4) % 5;
+
+    last_choice = choice;
 
     LCD_Clear(White);
 
-    for (k = 0; k < 9; k++) {
-        for (row = 0; row < 7; row++) {
-            for (col = 0; col < 5; col++) {
-                if (title[k][row] & (1u << (4 - col)))
-                    draw_cell(16 + (k * 6 + col) * 4,
-                              106 + row * 4, 4, 0xC638);
+    for(k = 0; k < 9; k++){
+        for(row = 0; row < 7; row++){
+            for(col = 0; col < 5; col++){
+                if(title[k][row] & (1u << (4-col)))
+                    draw_cell(16 + (k*6+col)*4,
+                              106 + row*4, 4, 0xC638);
             }
         }
     }
 
-    for (k = 0; k < 9; k++) {
-        for (row = 0; row < 7; row++) {
-            for (col = 0; col < 5; col++) {
-                if (title[k][row] & (1u << (4 - col)))
-                    draw_cell(14 + (k * 6 + col) * 4,
-                              104 + row * 4, 4, k < 4 ? 0x19BB : 0xE986);
+    for(k = 0; k < 9; k++){
+        for(row = 0; row < 7; row++){
+            for(col = 0; col < 5; col++){
+                if(title[k][row] & (1u << (4-col)))
+                    draw_cell(14 + (k*6+col)*4,
+                              104 + row*4, 4,
+                              k < 4 ? 0x19BB : 0xE986);
             }
         }
     }
+
     LCD_DrawLine(24, 94, 215, 94, 0xC638);
     LCD_DrawLine(24, 140, 215, 140, 0xC638);
 
-    GUI_Text(12, 150, (uint8_t *)messages[choice][0], Black, White);
-    if (messages[choice][1][0] != '\0')
-        GUI_Text(12, 170, (uint8_t *)messages[choice][1], Black, White);
+    GUI_Text(12, 150,
+             (uint8_t *)messages[choice][0],
+             Black, White);
+
+    if(messages[choice][1][0] != '\0')
+        GUI_Text(12, 170,
+                 (uint8_t *)messages[choice][1],
+                 Black, White);
 }
 
 
