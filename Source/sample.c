@@ -87,6 +87,7 @@ volatile uint8_t flag_tick	 = 0;
 volatile uint8_t flag_second = 0;
 volatile uint8_t flag_bonus  = 0;
 volatile uint8_t bonus_time  = 0;
+volatile uint8_t last_bonus  = 0;
 typedef enum{
 
 	READY, 
@@ -344,15 +345,27 @@ enum direction gen_bonus(){
 	return NONE;
 }
 
-// fuction that calls the read_joystick,tell at the screen to show the row(?)
+// fuction that calls the read_joystick, updare eventually the multyplier
 void bonus(enum direction bonus){
-	if(bonus != NONE){
-		flag_bonus = 1;
-
+	if(read_joystick() == bonus){
+		if(multiplier < 3)
+			multplier++;
+		flag_bonus = 0;
+		last_bonus= 0;
+	}else{
+		multiplier = 1;
 	}
 	return;
 }
 
+void start_bonus(){
+	enum direction bonus = gen_bonus();
+	if(bonus != NONE){
+		flag_bonus = bonus;
+		draw_bonus(bonus);
+		bonus(bonus);
+	}
+}
 
 
 //-----------SEZIONE 09 - SALTO E DOPPIO SALTO------------
@@ -501,6 +514,12 @@ void draw_leaf(struct element *obj, int16_t x, int16_t y) {
     draw_sprite(obj);
 }
 
+// mustn't be a pop up but a little row in the sky
+void draw_bonus(enum direction dir){
+
+}
+
+
 // Temporary rendering for the first board test: erase only the old sprite.
 void refresh_interface(void) {
     draw_sprite(&dyno);
@@ -646,7 +665,7 @@ int main(void) {
                 }
 
                 if (flag_tick) {
-                    uint32_t old_score = score;
+					uint32_t old_score = score;
                     flag_tick = 0;
 
 					erase_elements();
@@ -667,6 +686,13 @@ int main(void) {
                 }
 
                 if (flag_second) {
+					if(flag_bonus){
+						bonus_time++:
+						start_bonus();
+					}else{
+						last_bonus++;
+					}
+
                     flag_second = 0;
                     if (time > 0) time--;
                     draw_header(time, score);
