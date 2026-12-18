@@ -30,6 +30,7 @@
 #include "led/led.h"
 #include "button_EXINT/button.h"
 #include "joystick/joystick.h"
+#include "adc/adc.h"
 
 #include <stdint.h>
 #include <stdlib.h> // AI: rand() for the game-over message
@@ -76,7 +77,9 @@ volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
 
 #define JUMP_high 26
 #define JUMP_step 2
+#define MIN_speed 2
 #define DEFAULT_speed 5
+#define MAX_speed 8
 
 //-----------SEZIONE 03 - FLAG INTERRUPT E MACCHINA A STATI------------
 
@@ -863,7 +866,9 @@ int main(void) {
 
 					save_frame();
                     update_jump(&dyno);
-                    refresh_pos();
+					speed = MIN_speed + AD_current * (MAX_speed -MIN_speed + 1) / 4096;
+					ADC_start_conversion();
+					refresh_pos();
 
 					if(!flag_bonus){
 						update_generation();
