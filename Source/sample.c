@@ -88,6 +88,8 @@ volatile uint8_t flag_second = 0;
 volatile uint8_t flag_bonus  = 0;
 volatile uint8_t bonus_time  = 0;
 volatile uint8_t last_bonus  = 0;
+
+volatile enum direction required_direction = NONE;
 typedef enum{
 
 	READY, 
@@ -349,7 +351,7 @@ enum direction gen_bonus(){
 void bonus(enum direction bonus){
 	if(read_joystick() == bonus){
 		if(multiplier < 3)
-			multplier++;
+			multiplier++;
 		flag_bonus = 0;
 		last_bonus= 0;
 	}else{
@@ -359,11 +361,12 @@ void bonus(enum direction bonus){
 }
 
 void start_bonus(){
-	enum direction bonus = gen_bonus();
-	if(bonus != NONE){
-		flag_bonus = bonus;
-		draw_bonus(bonus);
-		bonus(bonus);
+	required_direction = gen_bonus();
+	if(required_direction != NONE){
+		flag_bonus = 1;
+		bonus_time = 0;
+		draw_bonus(dir);
+		bonus(dir);
 	}
 }
 
@@ -671,6 +674,12 @@ int main(void) {
 					erase_elements();
                     update_jump(&dyno);
                     refresh_pos();
+
+					if(!flag_bonus){
+						update_generation();
+					}else{
+						bonus(required_direction);
+					}
 					update_generation();
 					for(uint8_t i = 0; i < count; i++){
 						uint8_t idx = (head + i) % MAX_obstacles;
