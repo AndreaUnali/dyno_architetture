@@ -270,6 +270,22 @@ void update_generation(void) {
 // TODO: refresh_pos, check_impact (AABB + pixel collision), update_score.
 // Original unfinished functions excluded from this first board test.
 
+
+void update_stats(void){
+	for(int i = 0; i < 10; i++){
+		if(best_score[i] == score) return;
+		if(best_score[i] > score){
+			continue;
+		}else{
+		for(int j = 9; j > i; j--){
+			 best_score[j] = best_score[j-1];
+		}
+		best_score[i] = score;
+		return;
+		}
+	}
+}
+
 uint8_t speed = DEFAULT_speed; //pixel per tick
 
 //check if dyno jump the curr obstacle 
