@@ -98,7 +98,7 @@ typedef enum{
 	GAMEOVER
 } GameState;
 
-GameState gamestate = READY;
+volatile GameState gamestate = READY;
 
 //-----------SEZIONE 04 - MATRICI GRAFICHE DEGLI SPRITE------------
 
@@ -756,6 +756,50 @@ void draw_gameover(void) {
 }
 
 
+
+//reset all periphericals and global vars
+void reset_game(void){
+//resetting timer
+	disable_timer(0);
+	disable_timer(1);
+	reset_timer(0);
+	reset_timer(1);
+
+	LPC_TIM0->IR = 1;
+	LPC_TIM1->IR = 1;
+	NVIC_ClearPendingIRQ(TIMER0_IRQn);
+	NVIC_ClearPendingIRQ(TIMER1_IRQn);
+//resetting game specs
+	score = 0; 
+	multiplier = 1;
+	speed = DEFAULT_speed;
+//resetting circular buffer vars
+	head = tail = count = 0;
+	next_gap = MIN_gap;
+//resetting dyno dim
+	dyno.x = 24;
+	dyno.y = GROUND_y - DYNO_dim * SPRITE_SCALE;
+//resetting jumping vars
+	jump_count = 0;
+	jump_state = ON_GROUND;
+	target_y = dyno.y;
+//resetting bonus vars
+	flag_bonus  = 0;
+	bonus_time = 0;
+	last_bonus = 0;
+	required_direction = NONE;
+// resetting state machine vars
+	flag_start = flag_pause = flag_jump = 0;
+	flag_tick = flag_second = 0;
+	
+	gamestate = READY;
+}
+
+void SVC_handler(void){
+	update_stats();
+	reset_game();
+}
+
 /*
 TODO: as the obstacles array i can put an array called "struct element *some_aesteatic[]" to drow montain in the back,
 clouds, sand and others...
@@ -870,12 +914,20 @@ int main(void) {
                 break;
 
             case GAMEOVER:
-                // TODO: SVC and reset. For now reset the physical board.
 				if(!gameover_drawn){
 					disable_timer(0);
 					disable_timer(1);
+					flag_start = 0;
 					draw_gameover();
 					gameover_drawn = 1;
+				}
+				if(flag_start){
+					__asm volatile("svc #0" ::: "memory");
+
+					gameover_drawn();
+					draw_background();
+					draw_dyno(&dyno, 24, GROUND_y - DYNO_dim * SPRITE_SCALE);					
+					GUI_Text(3, 48, (uint8_t *)"READY - INT0   ", Black, White);
 				}
 				break;
         }
