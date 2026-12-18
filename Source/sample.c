@@ -29,10 +29,11 @@
 #include "timer/timer.h"
 #include "led/led.h"
 #include "button_EXINT/button.h"
+#include "joystick/joystick.h"
+
 #include <stdint.h>
 #include <stdlib.h> // AI: rand() for the game-over message
 #include <stdio.h>  // snprintf for the status bar
-
 
 #ifdef SIMULATOR
 extern uint8_t ScaleFlag; // <- ScaleFlag needs to visible in order for the emulator to find the symbol (can be placed also inside system_LPC17xx.h but since it is RO, it needs more work)
@@ -84,6 +85,7 @@ volatile uint8_t flag_start  = 0;
 volatile uint8_t flag_pause  = 0;
 volatile uint8_t flag_tick	 = 0;
 volatile uint8_t flag_second = 0;
+volatile uint8_t flag_bonus  = 0;
 typedef enum{
 
 	READY, 
@@ -333,6 +335,32 @@ uint8_t check_collision(struct element *obj){
 	return 0;
 }
 
+// sort randomly a bonus and show in the screen, how many times bonus can appear depends on how often this fucion will be called
+enum direction gen_bonus(){
+	uint16_t num = randon_number();
+	if(num % 2 == 0){
+		if(num & 0x0100 == 0x0100)
+			return CENTER;
+		if(num & 0x1000 == 0x1000)
+			return UP;
+		if(num & 0x0010 == 0x0010)
+			return DOWN;
+		if (num & 0x1100 == 0x1100)
+			return LEFT;
+		if(num & 0x0110 == 0x0110)
+			return RIGHT;
+	}
+	return NONE;
+}
+
+// fuction that calls the read_joystick,tell at the screen to show the row(?)
+void bonus(enum direction bonus){
+	if(bonus != NONE){
+		flag_bonus = 1;
+
+	}
+	return;
+}
 
 
 
@@ -586,6 +614,7 @@ int main(void) {
     disable_timer(0);
     disable_timer(1);
     LED_Out(0x02);
+	joystick_init();
 
     draw_background();
     draw_header(time, score);

@@ -14,13 +14,10 @@
 /*----------------------------------------------------------------------------
   Function that initializes joysticks and switch them off
  *----------------------------------------------------------------------------*/
-
+// helped by ai
 void joystick_init(void) {
-	/* joystick up functionality */
-  LPC_PINCON->PINSEL3 &= ~(3<<26);	//PIN mode GPIO (00b value per P1.29)
-	LPC_GPIO1->FIODIR   &= ~(1<<29);	//P1.29 Input (joysticks on PORT1 defined as Input) 
-	
-	/* joystick down functionality */
-  LPC_PINCON->PINSEL3 &= ~(3<<20);	//PIN mode GPIO (00b value per P1.26)
-	LPC_GPIO1->FIODIR   &= ~(1<<26);	//P1.26 Input (joysticks on PORT1 defined as Input) 
+	/* joystick all direction functionality */
+	LPC_PINCON->PINSEL3 &= ~(0x33FFu << 18);	
+	/* joystick center functionality */
+	LPC_GPIO1->FIODIR   &= ~(0x1Fu << 25);	/
 }

@@ -19,3 +19,25 @@
 void joystick_On(unsigned int num) {
 	LED_Out(num);
 }
+
+
+enum direction read_joystick(){
+	if(!(LPC_GPIO1->FIOPIN & (1u << 29))){
+		LED_Out(1);
+		return UP;
+	}
+	if(!(LPC_GPIO1->FIOPIN & (1u << 28))){
+		LED_Out(3);
+		return RIGHT;
+	}
+	if(!(LPC_GPIO->FIOPIN &  (1u << 27))){
+		return LEFT;
+	}
+	if(!(LPC_GPIO1->FIOPIN & (1u << 26))){
+		return DOWN;
+	}
+	if(!(LPC_GPIO1->FIOPIN & (1u << 25))){
+		return CENTER;		
+	}
+	return NONE;
+}
