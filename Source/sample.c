@@ -66,7 +66,7 @@ uint8_t multiplier = 1;
 
 volatile int down = 0;
 
-volatile uint32_t time  = 100                                                                                                                                                                                                                                                                                                                                             ;
+volatile uint32_t time = 10;
 volatile uint32_t tot_added_time = 0;
 
 volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
@@ -76,7 +76,9 @@ volatile uint32_t best_score[10] = {0, 0, 0, 0, 0, 0, 0, 0,0, 0 };
 #define MAX_gap 225		// max space between 2 obstacles
 
 #define JUMP_high 26
-#define JUMP_step 2
+#define JUMP_length 128
+#define DOUBLE_length 152
+#define DOUBLE_high (JUMP_high + JUMP_high * 2 / 3)
 #define MIN_speed 2
 #define DEFAULT_speed 5
 #define MAX_speed 8
@@ -98,7 +100,8 @@ typedef enum{
 	READY, 
 	PLAYING,
 	PAUSED,
-	GAMEOVER
+	GAMEOVER,
+	STATS
 } GameState;
 
 volatile GameState gamestate = READY;
@@ -410,52 +413,54 @@ enum jump_state{
 enum jump_state jump_state  = ON_GROUND;
 uint8_t jump_count = 0;
 
-int16_t target_y;
+uint16_t jump_distance = 0;
+int16_t jump_start_height = 0;
 
 // fuction calls by button
 void jump(struct element *dyno){
-	if(jump_count >= 2){
-		return;
-	}
+    if(jump_count >= 2) return;
 
-	jump_count++;
-	jump_state = ASCENDING;
-
-	target_y = GROUND_y -dyno->height * SPRITE_SCALE - JUMP_high;//calculate how much high dyno go
-	 
-	if(jump_count == 2){
-		target_y -= JUMP_high * 2 / 3; 
-	}
+    jump_count++;
+    jump_state = ASCENDING;
+    jump_distance = 0;
+    jump_start_height = GROUND_y - dyno->height * SPRITE_SCALE - dyno->y;
 }
 
 
 // fuction calls by timer
 void update_jump(struct element *dyno){
+    int32_t length, half, peak, delta, height;
+    int16_t ground = GROUND_y - dyno->height * SPRITE_SCALE;
 
-	switch (jump_state){
+    if(jump_state == ON_GROUND) return;
 
-		case ASCENDING:
-			dyno->y -= JUMP_step;
+    length = jump_count == 1 ? JUMP_length : DOUBLE_length;
+    peak = jump_count == 1 ? JUMP_high : DOUBLE_high;
+    half = length / 2;
 
-			if(dyno->y <= target_y){ // check if dyno reached the max height
-				dyno->y = target_y;
-				jump_state = DESCENDING;
-			}
-			break;
+    jump_distance += speed;
 
-		case DESCENDING:
-			dyno->y += JUMP_step;
+    if(jump_distance >= length){
+        dyno->y = ground;
+        jump_state = ON_GROUND;
+        jump_count = 0;
+        jump_distance = 0;
+        jump_start_height = 0;
+        return;
+    }
 
-			if(dyno->y >= GROUND_y - dyno->height * SPRITE_SCALE){
-				dyno->y = GROUND_y -dyno->height * SPRITE_SCALE;
-				jump_state = ON_GROUND;
-				jump_count = 0;
-			}
-			break;
+    delta = (int32_t)jump_distance - half;
 
-		case ON_GROUND:
-			break;
-	}
+    if(delta < 0){
+        height = peak - (peak - jump_start_height) *
+                 delta * delta / (half * half);
+        jump_state = ASCENDING;
+    }else{
+        height = peak - peak * delta * delta / (half * half);
+        jump_state = DESCENDING;
+    }
+
+    dyno->y = ground - height;
 }
 
 //-----------SEZIONE 10 - RENDERING DEGLI SPRITE------------
@@ -678,14 +683,121 @@ void draw_header(uint32_t time, uint32_t score) {
     sprintf(text, "SCORE: %lu x%u   ",
              (unsigned long)score, (unsigned int)multiplier);
     GUI_Text(3, 23, (uint8_t *)text, Black, White);
+    sprintf(text, "BEST: %lu   ", (unsigned long)best_score[0]);
+    GUI_Text(3, 66, (uint8_t *)text, Black, White);
 }
 
-// TODO: draw touch buttons.
-void draw_footer(void) {
+void draw_touch_button(uint16_t x, const char *label){
+	    int len = 0;
+
+		    while(label[len] != '\0') len++;
+
+			    for(int y = 285; y <= 315; y++){
+					        LCD_DrawLine(x, y, x + 111, y, 0x19BB);
+							    }
+
+				    GUI_Text(x + (112 - len * 8) / 2, 293,
+							             (uint8_t *)label, White, 0x19BB);
 }
 
-// TODO: show statistics.
-void show_stats(void) {
+void draw_footer(void){
+	    draw_touch_button(4, "+10 SEC");
+		    draw_touch_button(124, "STATS");
+}
+
+void show_stats(void){
+	char text[30];
+	LCD_Clear(White);
+	GUI_Text(80, 10, (uint8_t *)"TOP 10", Black, White);
+	for(int i = 0; i < 10; i++){
+		sprintf(text, "%2d. %lu", i + 1,(unsigned long)best_score[i]);
+		GUI_Text(45, 40 + i * 18,(uint8_t *)text, Black, White);
+	}
+	sprintf(text, "ADDED TIME: %lu s",(unsigned long)tot_added_time);
+	GUI_Text(10, 245, (uint8_t *)text, Black, White);
+
+	draw_touch_button(124, "BACK");
+}
+
+
+uint8_t read_touch(Coordinate *pos){
+    static uint8_t pressed = 0;
+
+    if(TP_INT_IN){
+        pressed = 0;
+        return 0;
+    }
+
+    if(gamestate == PAUSED || gamestate == GAMEOVER ||
+       (gamestate == PLAYING && flag_pause)){
+        pressed = 1;
+        return 0;
+    }
+
+    if(pressed) return 0;
+
+    if(!getDisplayPoint(pos, Read_Ads7846(), &matrix))
+        return 0;
+
+    pressed = 1;
+    return 1;
+}
+
+void handle_touch(void){
+    Coordinate pos;
+    static GameState previous_state = READY;
+
+    if(!read_touch(&pos)) return;
+
+    if(gamestate == PAUSED || gamestate == GAMEOVER)
+        return;
+
+    if(pos.y < 285 || pos.y > 315)
+        return;
+
+    if(pos.x >= 4 && pos.x <= 115){
+        if(gamestate == PLAYING){
+            time += 10;
+            tot_added_time += 10;
+            draw_header(time, score);
+        }
+    }
+
+    if(pos.x >= 124 && pos.x <= 235){
+        if(gamestate == STATS){
+            gamestate = previous_state;
+
+            flag_start = flag_pause = flag_jump = 0;
+
+            draw_background();
+            draw_header(time, score);
+            draw_footer();
+            draw_sprite(&dyno);
+
+            for(int i = 0; i < count; i++){
+                draw_sprite(&obstacles[(head + i) % MAX_obstacles]);
+            }
+
+            if(flag_bonus)
+                draw_bonus(required_direction);
+
+            flag_start = flag_pause = flag_jump = 0;
+
+            if(gamestate == PLAYING){
+                GUI_Text(3, 48, (uint8_t *)"PLAYING", Black, White);
+                enable_timer(0);
+                enable_timer(1);
+            }else{
+                GUI_Text(3, 48, (uint8_t *)"READY - INT0", Black, White);
+            }
+        }else{
+            previous_state = gamestate;
+            disable_timer(0);
+            disable_timer(1);
+            gamestate = STATS;
+            show_stats();
+        }
+    }
 }
 
 // DONE BY AI: title in a custom 5 x 7 pixel font + random message.
@@ -767,6 +879,8 @@ void reset_game(void){
 	disable_timer(1);
 	reset_timer(0);
 	reset_timer(1);
+	disable_timer(0);
+	disable_timer(1);
 
 	LPC_TIM0->IR = 1;
 	LPC_TIM1->IR = 1;
@@ -785,7 +899,8 @@ void reset_game(void){
 //resetting jumping vars
 	jump_count = 0;
 	jump_state = ON_GROUND;
-	target_y = dyno.y;
+	jump_distance = 0;
+	jump_start_height = 0;
 //resetting bonus vars
 	flag_bonus  = 0;
 	bonus_time = 0;
@@ -794,14 +909,15 @@ void reset_game(void){
 // resetting state machine vars
 	flag_start = flag_pause = flag_jump = 0;
 	flag_tick = flag_second = 0;
-	
+	time = 10;
 	gamestate = READY;
 }
 
-void SVC_handler(void){
+void SVC_Handler(void){
 	update_stats();
 	reset_game();
 }
+
 
 /*
 TODO: as the obstacles array i can put an array called "struct element *some_aesteatic[]" to drow montain in the back,
@@ -814,6 +930,11 @@ int main(void) {
     SystemInit();
     LED_init();
     LCD_Initialization();
+	TP_Init();
+	LPC_GPIO2->FIODIR &= ~(1u << 13);
+	TouchPanel_Calibrate();
+	ADC_init();
+	ADC_start_conversion();
     init_timer(0, 1000000); // refresh: 40 ms at PCLK = 25 MHz
     init_timer(1, 25000000); // seconds
     disable_timer(0);
@@ -823,6 +944,7 @@ int main(void) {
 
     draw_background();
     draw_header(time, score);
+    draw_footer();
     draw_dyno(&dyno, 24, GROUND_y - DYNO_dim * SPRITE_SCALE);
     GUI_Text(3, 48, (uint8_t *)"READY - INT0   ", Black, White);
     BUTTON_init();
@@ -830,6 +952,7 @@ int main(void) {
 	uint8_t gameover_drawn = 0;
 
     while (1) {
+		handle_touch();
         switch (gamestate) {
             case READY:
                 flag_pause = 0;
@@ -865,9 +988,9 @@ int main(void) {
                     flag_tick = 0;
 
 					save_frame();
-                    update_jump(&dyno);
 					speed = MIN_speed + AD_current * (MAX_speed -MIN_speed + 1) / 4096;
 					ADC_start_conversion();
+                    update_jump(&dyno);
 					refresh_pos();
 
 					if(!flag_bonus){
@@ -918,6 +1041,10 @@ int main(void) {
                 }
                 break;
 
+            case STATS:
+                flag_start = flag_pause = flag_jump = 0;
+                break;
+
             case GAMEOVER:
 				if(!gameover_drawn){
 					disable_timer(0);
@@ -929,8 +1056,10 @@ int main(void) {
 				if(flag_start){
 					__asm volatile("svc #0" ::: "memory");
 
-					gameover_drawn();
+					gameover_drawn = 0;
 					draw_background();
+					draw_header(time, score);
+					draw_footer();
 					draw_dyno(&dyno, 24, GROUND_y - DYNO_dim * SPRITE_SCALE);					
 					GUI_Text(3, 48, (uint8_t *)"READY - INT0   ", Black, White);
 				}
